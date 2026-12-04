@@ -83,7 +83,7 @@ class KeyAssignment:
         if t == AssignType.LAUNCH:
             return "launch program"
         if t == AssignType.FIRMWARE:
-            return f"firmware function {self.p1}"
+            return FIRMWARE_FUNCTIONS.get(self.p1, f"firmware function {self.p1}")
         if t == AssignType.NONE:
             return "none"
         return f"type {t} ({self.p1:#x}, {self.p2:#x})"
@@ -112,13 +112,20 @@ class Macro:
 
 
 class LockBit(IntEnum):
-    """Bits of report 7 (1 = key enabled). Only 2/3 are confirmed."""
-    BIT0 = 0
-    BIT1 = 1
+    """Bits of report 7 (1 = key enabled); verified on hardware except bit 5."""
+    TAB = 0
+    CAPS_LOCK = 1
     LEFT_WIN = 2
     RIGHT_WIN = 3
-    BIT4 = 4
-    BIT5 = 5
+    MENU = 4
+    UNKNOWN5 = 5
+
+
+LOCK_BIT_NAMES = {LockBit.TAB: "tab", LockBit.CAPS_LOCK: "capslock", LockBit.LEFT_WIN: "lwin",
+                  LockBit.RIGHT_WIN: "rwin", LockBit.MENU: "menu", LockBit.UNKNOWN5: "bit5"}
+
+#: built-in functions of assignment type 4 (verified on hardware)
+FIRMWARE_FUNCTIONS = {1: "profile cycle", 7: "backlight brightness", 8: "Windows-key lock"}
 
 
 @dataclass
@@ -127,7 +134,7 @@ class Lighting:
     effect: int = 0        # LtEffectType
     color: int = 4         # LtColor (index; sent as color+1 when color_flag)
     color_flag: int = 0    # LtFlag: send color
-    control: int = 4       # LtControl: 1/2/4/8
+    control: int = 4       # LtControl: brightness level 1/2/4/8
     timeout: int = 15      # LtTimeout
 
 

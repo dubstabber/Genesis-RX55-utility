@@ -13,8 +13,8 @@ from . import protocol as P
 from .config import HostConfig
 from .device import Keyboard
 from .hidraw import find_devices
-from .model import (MOUSE_BUTTONS, POLLING_RATES_HZ, AssignType, KeyAssignment, Macro,
-                    Profile, default_assignment)
+from .model import (LOCK_BIT_NAMES, MOUSE_BUTTONS, POLLING_RATES_HZ, AssignType, KeyAssignment,
+                    LockBit, Macro, Profile, default_assignment)
 
 
 def _profile_arg(kb: Keyboard, args) -> int:
@@ -33,9 +33,8 @@ def _print_profile(idx: int, p: Profile, host: HostConfig) -> None:
     print(f"  lighting     : {'on' if lt.switch else 'off'}, control={lt.control}, "
           f"effect={lt.effect}, timeout={lt.timeout}"
           + (f", color={lt.color}" if lt.color_flag else ""))
-    locked = [b for b in range(6) if not (p.lock_flags >> b) & 1]
-    print(f"  key lock     : flags=0x{p.lock_flags:02X}"
-          + (f" (disabled bits {locked})" if locked else ""))
+    locked = [LOCK_BIT_NAMES[LockBit(b)] for b in range(6) if not (p.lock_flags >> b) & 1]
+    print(f"  disabled keys: {', '.join(locked) if locked else 'none'} (flags 0x{p.lock_flags:02X})")
     print("  programmable keys:")
     for slot in (5, 6, 7, 8, 9, 0, 1, 2, 3, 4):
         a = p.assignments[slot]
@@ -237,17 +236,26 @@ def cmd_macro(args) -> None:
     print(f"{kc.SLOT_NAMES[slot]}: {len(events)} events: {macrotext.format(events)}")
 
 
+_LOCK_GROUPS = {"tab": [LockBit.TAB], "capslock": [LockBit.CAPS_LOCK], "menu": [LockBit.MENU],
+                "lwin": [LockBit.LEFT_WIN], "rwin": [LockBit.RIGHT_WIN],
+                "win": [LockBit.LEFT_WIN, LockBit.RIGHT_WIN], "bit5": [LockBit.UNKNOWN5]}
+
+
 def cmd_lock(args) -> None:
+    """rx55 lock [-KEY | +KEY ...]: '-win' disables the Windows keys, '+win' enables them."""
     with Keyboard.open(args.device) as kb:
         idx = _profile_arg(kb, args)
         flags = kb.read_lock(idx)
         if args.flags is not None:
             flags = args.flags & 0x3F
-        if args.win is not None:
-            mask = (1 << 2) | (1 << 3)
-            flags = (flags | mask) if args.win == "on" else (flags & ~mask)
-        if args.flags is None and args.win is None:
-            print(f"0x{flags:02X}  (Windows keys {'enabled' if flags & 0x0C == 0x0C else 'locked'})")
+        for spec in args.changes:
+            if spec[:1] not in "+-" or spec[1:].lower() not in _LOCK_GROUPS:
+                raise SystemExit(f"use +KEY/-KEY with KEY in {', '.join(_LOCK_GROUPS)}")
+            mask = sum(1 << b for b in _LOCK_GROUPS[spec[1:].lower()])
+            flags = (flags | mask) if spec[0] == "+" else (flags & ~mask)
+        if args.flags is None and not args.changes:
+            off = [LOCK_BIT_NAMES[LockBit(b)] for b in range(6) if not (flags >> b) & 1]
+            print(f"disabled: {', '.join(off) if off else 'none'}  (flags 0x{flags:02X})")
             return
         kb.write_lock(idx, flags)
 
@@ -364,12 +372,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--name", default="")
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--delay", type=int, default=50, help="default delay between events (ms)")
-    p = add("lock", cmd_lock, "show/set the key-lock flags")
-    p.add_argument("--win", choices=("on", "off"), help="enable/disable the Windows keys")
+    p = add("lock", cmd_lock, "disable/enable Tab, CapsLock, Menu, Win keys "
+            "(e.g. 'rx55 lock -- -win -capslock')")
+    p.add_argument("changes", nargs="*", help="+KEY / -KEY: tab capslock menu lwin rwin win")
     p.add_argument("--flags", type=lambda s: int(s, 0), help="raw 6-bit value (1 = enabled)")
     p = add("light", cmd_light, "show/set lighting parameters")
     p.add_argument("--switch", type=int, choices=(0, 1))
-    p.add_argument("--control", type=int, choices=(1, 2, 4, 8))
+    p.add_argument("--control", "--brightness", dest="control", type=int, choices=(1, 2, 4, 8))
     p.add_argument("--effect", type=int)
     p.add_argument("--timeout", type=int)
     p.add_argument("--color", type=int, help="colour index (experimental)")

@@ -290,7 +290,11 @@ MEDIA_EVENT_NAMES = {0x20: "launch-player", 0x21: "next", 0x22: "previous",
 @dataclass(frozen=True)
 class Event:
     code: int
-    param: int
+    param: int     # for launch/media events the high byte is 1 on key release
+
+    @property
+    def released(self) -> bool:
+        return self.code in (EV_LAUNCH, EV_MEDIA) and bool(self.param >> 8)
 
     @property
     def name(self) -> str:
@@ -303,9 +307,11 @@ class Event:
         if c == EV_LIGHT_COLOR:
             return f"backlight colour {p}"
         if c == EV_LIGHT_LEVEL:
-            return f"backlight level {p}"
+            return f"backlight brightness {p}"
         if c == EV_LAUNCH:
-            return "open configuration" if p == 0 else f"launch key (slot {p - 1})"
+            if p == 0:
+                return "open configuration"
+            return f"launch key slot {(p & 0xFF) - 1} {'released' if p >> 8 else 'pressed'}"
         if c == EV_WINLOCK:
             return "Windows keys unlocked" if p else "Windows keys locked"
         if c == EV_MEDIA:

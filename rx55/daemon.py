@@ -51,7 +51,7 @@ class EventHandler:
             self.notify(f"Profile {p}" + (f" – {name}" if name else ""))
         elif c == P.EV_WINLOCK:
             self.notify("Windows key unlocked" if p else "Windows key locked")
-        elif c == P.EV_LAUNCH:
+        elif c == P.EV_LAUNCH and not ev.released:
             if p == 0:
                 if shutil.which("rx55-gui"):
                     _spawn(["rx55-gui"])
@@ -62,7 +62,7 @@ class EventHandler:
             else:
                 log.info("no launch command configured for profile %d slot %d",
                          self.active + 1, p - 1)
-        elif c == P.EV_MEDIA and (p >> 8) == 0:
+        elif c == P.EV_MEDIA and not ev.released:
             action = p & 0xFF
             if action == 0x20:
                 if self.cfg.media_player_command:

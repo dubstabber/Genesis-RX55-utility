@@ -66,11 +66,22 @@ Profile base inside Monitor's object: `this + 76 + 15404*profile`
 Shared profile array: `0x46A230` = active profile, profiles from
 `0x46A234`, working copy of the edited key record at `0x469EF0`.
 
-## Open questions (need hardware)
+## Hardware verification log (2026-12-04, fw 101)
 
-* Meaning of `LtEffectType`, `LtControl` (1/2/4/8), `LtTimeout`, and whether
-  writing a colour with `LtFlag=1` works.
-* Lock bits 0, 1, 4, 5 (bits 2/3 = Windows keys).
-* Firmware functions behind type 4 (p1 = 1, 7, 8) on keys P/T4/T5.
+* `tools/hwtest.py` on profile 5: polling, lock flags, key assignments,
+  macro (incl. 9/25/50 s delays), key map, lighting (13-byte report),
+  access code, `10 03 00` — 16/16 round trips pass, restore exact.
+* `tools/capture.py` key tests: single keys, media B0/B1 → consumer
+  E9/EA, macro timing, launch event press/release, ScrollLock remap,
+  lock bits (Tab=0, CapsLock=1, LWin=2, RWin=3, Menu=4), type-4 functions
+  (P = profile cycle, brightness, Win lock).
+* All five profiles restored byte-for-byte from the initial backup.
+
+## Open questions
+
+* Meaning of `LtEffectType` and `LtTimeout`; whether writing a colour with
+  `LtFlag=1` does anything on the RX55.
+* Lock bit 5.
+* Which physical key sits at matrix position 12 (device: `B1`, vendor
+  table: `B0`), and the Fn-layer codes `A0`–`A9`, `CA`–`CE`, `D0`–`DD`.
 * Purpose of report `10 03 00`; whether report 15 does anything.
-* Whether the 13-byte lighting report is accepted (vendor sends 12).

@@ -1,8 +1,10 @@
 # Genesis RX55 — USB/HID configuration protocol
 
 Status: derived from static analysis of `hiddriver.dll`, `Monitor.EXE` and
-`Option.exe` (vendor software "Gaming Keyboard", V1.13, OEM "SENBIZ", 2012/2013).
-Items marked **(unverified)** have not yet been confirmed against real hardware.
+`Option.exe` (vendor software "Gaming Keyboard", V1.13, OEM "SENBIZ", 2012/2013)
+and **verified on a real RX55 (firmware version 101)** with
+`tools/hwtest.py` (write/read-back of every block) and `tools/capture.py`
+(functional key tests). Items marked **(unverified)** are still open.
 
 ## 1. Device identification
 
@@ -10,7 +12,7 @@ Items marked **(unverified)** have not yet been confirmed against real hardware.
 |---|---|
 | USB VID:PID | `1EA7:2001` (`lsusb`: "SHARKOON Technologies GmbH Gaming Keyboard") |
 | HID name | `WFDZ Gaming Keyboard` |
-| Interface 0 | Boot keyboard (6KRO, standard 8-byte report, no report IDs) |
+| Interface 0 | Keyboard, no report IDs, 12-byte report: modifiers, reserved, 10 key slots (10KRO) |
 | Interface 1 | Composite: mouse, consumer, system control, **event** and **config** collections |
 
 The vendor DLL enumerates HID interfaces and opens two top-level collections of
@@ -59,6 +61,9 @@ Sizes below always **include** the report-ID byte (so report 6 = 152 bytes).
   total report length (incl. ID) and byte 2 the profile, then poll the status
   (report 4) until it is no longer "busy".
 * Multi-byte values are little-endian.
+* Data read back with `GET_FEATURE` has the same layout as the write
+  (`<id> <len> <profile> data…`), so a block can be read, modified and
+  written back verbatim. Verified for reports 6, 7, 8, 9, 10, 11.
 
 ### 2.1 Report 0x04 — select / status
 
@@ -109,8 +114,16 @@ the 104 keys of a standard US layout (order in `docs/data-formats.md`); the
 remaining positions (Fn layer, media keys…) are written back unchanged.
 
 **Important:** the vendor software always starts from the factory table and
-only overlays the 104 UI keys, i.e. it never preserves unknown positions from
-the device. We do the same.
+only overlays the 104 UI keys, i.e. it never preserves positions from the
+device. A real keyboard (fw 101) reports `B1` (Volume −) at position 12 in
+all five profiles where the vendor table has `B0` (Volume +), so the vendor
+behaviour would silently change that key. Our implementation therefore does
+read-modify-write and preserves every position outside the 104 UI keys.
+
+Esc, F1–F12 and Left Win are not in the factory table (positions holding
+`D0`–`DD` are the likely candidates), so they cannot be remapped this way.
+
+Verified: remapping ScrollLock → F20 makes ScrollLock send HID `0x6F`.
 
 ### 2.4 Report 0x07 — key-lock flags (4 bytes)
 
@@ -118,10 +131,21 @@ the device. We do the same.
 * Write: `07 04 <profile> <flags>`, wait status (100 ms).
 
 Bit *i* = `ModifyKey<i>` in the profile; **1 = key enabled, 0 = disabled**
-(default `0x3F`). Bits 2 and 3 are the left/right Windows keys (the device's
-"Win lock" event clears/sets exactly these two bits). Bits 0, 1, 4, 5
-**(unverified)** — older profile files also carry `Tab`, `CapsLock`,
-`Context`, `FnStatus` keys, which are probably the remaining bits.
+(default `0x3F`). A disabled key sends no report at all. Verified on
+hardware:
+
+| Bit | Key |
+|---|---|
+| 0 | Tab |
+| 1 | Caps Lock |
+| 2 | Left Win |
+| 3 | Right Win |
+| 4 | Menu (Application) |
+| 5 | unknown (none of the above; perhaps Fn) **(unverified)** |
+
+The Win-lock key on the keyboard toggles bits 2+3 of the **active profile in
+the firmware itself** (observed `0x11` → `0x1D`) and lights the "Win" LED
+while the keys are locked.
 
 ### 2.5 Report 0x08 — programmable key assignments (48 bytes)
 
@@ -134,9 +158,9 @@ Slot order (from the vendor skin, `skin_Config.ini`):
 |---|---|---|---|
 | 0 | T1 | M6 | type 2, Ctrl+6 |
 | 1 | T2 | M7 | type 2, Ctrl+7 |
-| 2 | T3 | P (right column) | type 4, 1 ("Mode Switch") |
-| 3 | T4 | right column, 4th | type 4, 7 ("Mode Switch") |
-| 4 | T5 | right column, 5th | type 4, 8 ("Mode Switch") |
+| 2 | T3 | P (right column) | type 4, 1 = cycle profile |
+| 3 | T4 | right column, below P | type 4, 7 = backlight brightness |
+| 4 | T5 | right column, bottom | type 4, 8 = Windows-key lock |
 | 5–9 | G1–G5 | M1–M5 | type 2, Ctrl+1 … Ctrl+5 |
 | 10–13 | G6–G9 | not present on RX55 | type 10, keys A/B/C/D |
 | 14 | G10 | not present on RX55 | type 11, 0x0E |
@@ -164,6 +188,15 @@ bit order).
 Types 2 and 9 carry identical data; the vendor UI uses 2 for user-recorded
 shortcuts and 9 for its preset lists. Media codes, Base/Advance presets: see
 `docs/data-formats.md`.
+
+Type 4 functions (verified by pressing the keys): 1 = cycle active profile
+(event `0x1000`), 7 = step backlight brightness (event `0x3000`),
+8 = toggle Windows-key lock (event `0x5000`). The vendor labels all three
+"Mode Switch" and does not let the user change them.
+
+Verified functionally: type 10 (single key F13–F15), type 6 with `B0`/`B1`
+(→ consumer usages `0xE9` Volume Up / `0xEA` Volume Down), type 3 (macro),
+type 11 (launch: event `0x4000`).
 
 ### 2.6 Report 0x09 — macro (130 bytes)
 
@@ -210,20 +243,25 @@ overflows into the release bit. Our encoder picks the extension so that the
 remainder is ≤ 127. Maximum delay ≈ 4×255+127 = 1147 units ≈ 57 s.
 Maximum 40 key events per macro.
 
+Verified: macros with 9 s, 25 s and 50 s delays (extension records 1, 2
+and 3) read back identically; playback timing matches (50 ms / 500 ms gaps
+measured at 51 ms / 506 ms).
+
 ### 2.7 Report 0x0A — lighting (13 bytes, vendor sends 12)
 
 * Read: select `0x70`, GET report 10.
-* Write: `0A 0C <profile> 01 <switch> <effect> <color> <colorflag> <control> <timeout> 01 01`,
-  wait status (100 ms). (The vendor fills byte 12 with `7F` but only sends 12
-  bytes.)
+* Write: `0A 0C <profile> 01 <switch> <effect> <color> <colorflag> <control> <timeout> 01 01 7F`,
+  wait status (100 ms). The vendor fills byte 12 with `7F` but passes a
+  12-byte length; the device returns all 13 bytes on read
+  (`0a 0d <p> 01 01 00 00 00 04 0f 01 01 7f`), and accepts 13-byte writes.
 
 | Byte | Profile field | Notes |
 |---|---|---|
 | 4 | `LtSwitch` | backlight on (1) / off (0) |
-| 5 | `LtEffectType` | default 0 **(unverified meaning)** |
-| 6 | `LtColor`+1 | colour index 1–7; only applied when byte 7 = 1 **(unverified)** |
+| 5 | `LtEffectType` | default 0; seen as 1 on a profile together with brightness 8 **(unverified meaning)** |
+| 6 | `LtColor`+1 | colour index 1–7; only applied when byte 7 = 1 **(unverified; RX55 backlight may be single-colour)** |
 | 7 | `LtFlag` | 1 = byte 6 valid; vendor software always sends 0 |
-| 8 | `LtControl` | 1, 2, 4 or 8 — reported by the device (event `0x3000`); default 4, probably brightness/breathing level **(unverified)** |
+| 8 | `LtControl` | **brightness level** 1, 2, 4, 8 — stepped by the brightness key (event `0x3000`); default 4 |
 | 9 | `LtTimeout` | default 15 **(unverified meaning)** |
 
 ### 2.8 Report 0x0B — polling rate (8 bytes)
@@ -236,12 +274,13 @@ Maximum 40 key events per macro.
 
 ### 2.9 Report 0x0C — firmware version (8 bytes)
 
-GET only; byte 2 = version (e.g. 100 → stored as `FWVersion=100`).
+GET only; byte 2 = version (the tested keyboard reports 101).
 
 ### 2.10 Report 0x10 — session command (3 bytes)
 
 `10 03 00`, then wait status (100 ms). Sent by Monitor after a full read of the
-device and when it exits. Purpose unknown **(unverified)**; we mirror it.
+device and when it exits. The device acknowledges it with status 1; no
+visible effect. Purpose unknown **(unverified)**.
 
 ### 2.11 Report 0x11 — access code (18 bytes)
 
@@ -260,16 +299,20 @@ elsewhere" check. Not needed for operation.
 
 | Event | Param | Meaning / vendor reaction |
 |---|---|---|
-| `0x1000` | 1–5 | Active profile changed on the keyboard → profile = param-1, OSD |
+| `0x1000` | 1–5 | Active profile changed on the keyboard → profile = param-1, OSD (verified) |
 | `0x2000` | 1–7 | Backlight colour changed → `LtColor` = param-1 |
-| `0x3000` | 1,2,4,8 | Backlight level/mode changed → `LtControl` = param |
+| `0x3000` | 1,2,4,8 | Backlight brightness changed → `LtControl` = param (verified) |
 | `0x4000` | 0 | Open the configuration UI |
-| `0x4000` | 1–15 | Launch-program key (type 11) pressed → run the program stored for slot param-1 |
-| `0x5000` | 0 / 1 | Windows keys locked / unlocked (ModifyKey 2 and 3) → OSD |
+| `0x4000` | 1–15 | Launch-program key (type 11): sent on press with `param_hi` = 0 and again on release with `param_hi` = 1 (verified); the host runs the program for slot `param_lo`-1 on press |
+| `0x5000` | 0 / 1 | Windows keys locked / unlocked (ModifyKey 2 and 3) → OSD (verified: 1 = unlocked, Win LED off) |
 | `0x6000` | lo = 0x20–0x24, hi = 0 press | Player keys handled in software: 0x20 launch player, 0x21 next, 0x22 previous, 0x23 play/pause, 0x24 stop |
 | `0x7000` | slot+1 (1–15) | On-the-fly macro recorded into slot → host re-reads report 8 and the macro, then rewrites the macro (normalising it) |
 
 The DLL also forwards `0xA000`–`0xF000` and `0xFD00`, which Monitor ignores.
+
+On a profile switch the keyboard first sends "all released" reports on every
+collection (empty keyboard report, zero mouse report and a 3-byte
+`03 00 00`), then the `0x1000` event.
 
 ## 4. Vendor command sequences
 

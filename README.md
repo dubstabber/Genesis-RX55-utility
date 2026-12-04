@@ -17,7 +17,7 @@ covered by unit tests; it is being validated on hardware (see
 * programmable keys M1–M7: shortcuts, single keys, media/browser keys,
   mouse buttons, double click, fire key, presets, macros, launch program
 * macros: up to 40 events, delays up to ~57 s, repeat count
-* Windows-key lock and lighting parameters
+* disable Tab / Caps Lock / Menu / Win keys per profile; backlight brightness
 * import/export vendor `.gkp` profiles; JSON backup/restore
 * event daemon replacing `Monitor.EXE`: launch-program keys, player keys
   (via `playerctl`), notifications on profile / Win-lock changes
@@ -43,7 +43,7 @@ rx55 assign M2 media PlayPause
 rx55 assign M3 mouse back
 rx55 assign M4 launch "firefox"          # run by 'rx55 daemon'
 rx55 macro M5 '+LeftShift h -LeftShift e l l o' --repeat 1
-rx55 lock --win off                      # disable the Windows keys
+rx55 lock -- -win -capslock             # disable Win and Caps Lock keys
 rx55 export my.gkp / rx55 import my.gkp
 rx55 backup all.json / rx55 restore all.json
 rx55 events                              # watch keyboard events
