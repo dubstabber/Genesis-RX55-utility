@@ -18,5 +18,8 @@ test = ["pytest"]
 [project.scripts]
 rx55 = "rx55.cli:main"
 
+[project.gui-scripts]
+rx55-gui = "rx55.gui.app:main"
+
 [tool.setuptools]
-packages = ["rx55"]
+packages = ["rx55", "rx55.gui"]

@@ -5,12 +5,13 @@ A Linux replacement for the vendor's Windows "Gaming Keyboard" software
 Keyboard"). The protocol was reverse engineered from the vendor binaries;
 see [`docs/`](docs/).
 
-Status: the protocol implementation is complete per static analysis and
-covered by unit tests; it is being validated on hardware (see
-`docs/re-notes.md` → open questions).
+Status: every configuration block has been verified on a real RX55
+(firmware 101) by write/read-back tests and functional key tests; see
+`docs/re-notes.md` for the verification log and the few open questions.
 
 ## Features
 
+* GUI (`rx55-gui`): clickable RX55 layout, per-key editors, macro recorder
 * read/write all 5 on-board profiles; switch the active profile
 * polling rate (125 / 500 / 1000 Hz)
 * remap 90 of the 104 standard keys (Esc, F1–F12, Left Win are fixed in firmware)
@@ -27,10 +28,19 @@ covered by unit tests; it is being validated on hardware (see
 ```sh
 sudo cp udev/70-genesis-rx55.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
-pip install --user .          # or run in place: python3 -m rx55 ...
+pip install --user '.[gui]'   # or run in place: python3 -m rx55 ... / python3 -m rx55.gui.app
+
+# optional: daemon for launch/player keys and notifications, desktop entry
+cp packaging/rx55-daemon.service ~/.config/systemd/user/
+systemctl --user enable --now rx55-daemon
+cp packaging/rx55.desktop ~/.local/share/applications/
 ```
 
 ## Usage
+
+`rx55-gui` opens the editor: pick a profile tab, click a key, change it,
+then **Apply** (only changed sections are written). The same is available
+from the command line:
 
 ```sh
 rx55 info                                # firmware version, active profile
@@ -52,11 +62,16 @@ rx55 daemon                              # host-side features (autostart it)
 
 ## Layout
 
-* `rx55/` — Python package (stdlib only; GUI will use PySide6)
+* `rx55/` — Python package (core is stdlib only)
   * `protocol.py` – report encoding/decoding
   * `device.py` – command sequences, firmware emulator for tests
   * `hidraw.py` – Linux transport
   * `gkp.py` – vendor profile files
+  * `cli.py`, `daemon.py` – command line and event daemon
+  * `gui/` – PySide6 application
+* `tools/` — `hwtest.py` (hardware round-trip test, writes one profile and
+  restores it), `capture.py` (dump input reports of both interfaces)
+* `udev/`, `packaging/` — udev rule, systemd user unit, desktop entry
 * `docs/` — protocol and file-format documentation, RE notes
 * `tests/` — `python3 -m pytest`
 * `re/` — vendor binaries and IDA databases (not committed)

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Genesis RX55 Keyboard
+Comment=Configure the Genesis RX55 gaming keyboard
+Exec=rx55-gui
+Icon=input-keyboard
+Categories=Settings;HardwareSettings;
+Keywords=keyboard;macro;genesis;rx55;

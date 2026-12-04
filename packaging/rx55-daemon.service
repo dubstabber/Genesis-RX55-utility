@@ -1,0 +1,16 @@
+# systemd user unit for the RX55 event daemon (launch keys, player keys,
+# notifications).  Install:
+#   cp packaging/rx55-daemon.service ~/.config/systemd/user/
+#   systemctl --user enable --now rx55-daemon
+[Unit]
+Description=Genesis RX55 keyboard event daemon
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/rx55 daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
