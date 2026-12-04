@@ -1,0 +1,5 @@
+# Genesis RX55 gaming keyboard (USB 1ea7:2001): give the logged-in user access
+# to the hidraw nodes so that rx55 can configure the keyboard without root.
+#   sudo cp udev/70-genesis-rx55.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger
+KERNEL=="hidraw*", ATTRS{idVendor}=="1ea7", ATTRS{idProduct}=="2001", TAG+="uaccess"

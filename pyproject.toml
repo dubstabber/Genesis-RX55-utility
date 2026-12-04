@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rx55"
+version = "0.1.0"
+description = "Open-source configuration tool for the Genesis RX55 gaming keyboard (USB 1ea7:2001)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-or-later" }
+dependencies = []
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.4"]
+test = ["pytest"]
+
+[project.scripts]
+rx55 = "rx55.cli:main"
+
+[tool.setuptools]
+packages = ["rx55"]
