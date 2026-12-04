@@ -186,11 +186,18 @@ UI_TO_MATRIX: tuple[int | None, ...] = tuple(
 REMAPPABLE_UI: tuple[bool, ...] = tuple(p is not None for p in UI_TO_MATRIX)
 
 
-def ui_keymap_to_matrix(keymap: list[int] | tuple[int, ...]) -> bytes:
-    """Build the 144-byte matrix (vendor Keymap_UiToMatrix)."""
+def ui_keymap_to_matrix(keymap: list[int] | tuple[int, ...],
+                        base: bytes | list[int] | tuple[int, ...] | None = None) -> bytes:
+    """Build the 144-byte matrix (vendor Keymap_UiToMatrix).
+
+    The vendor always starts from MATRIX_DEFAULT; passing the matrix read
+    from the device as ``base`` preserves positions outside the 104 UI keys
+    (real devices were seen to differ from the vendor table there)."""
     if len(keymap) != 104:
         raise ValueError("keymap must have 104 entries")
-    m = bytearray(MATRIX_DEFAULT)
+    if base is not None and len(base) != 144:
+        raise ValueError("base matrix must have 144 entries")
+    m = bytearray(MATRIX_DEFAULT if base is None else base)
     for ui_idx, pos in enumerate(UI_TO_MATRIX):
         if pos is not None:
             m[pos] = keymap[ui_idx] & 0xFF

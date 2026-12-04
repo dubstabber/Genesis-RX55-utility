@@ -10,6 +10,7 @@ import secrets
 import time
 from typing import Callable, Iterator, Protocol
 
+from . import keycodes as kc
 from . import protocol as P
 from .model import NUM_PROFILES, AssignType, KeyAssignment, Lighting, Macro, Profile
 
@@ -158,11 +159,19 @@ class Keyboard:
     def write_polling(self, profile: int, hz: int) -> None:
         self._write(P.write_polling(profile, hz), 100)
 
-    def read_keymap(self, profile: int) -> list[int]:
-        return P.parse_keymap(self._select_get(profile, P.SEL_KEYMAP, P.R_KEYMAP))
+    def read_matrix(self, profile: int) -> bytes:
+        return P.parse_matrix(self._select_get(profile, P.SEL_KEYMAP, P.R_KEYMAP))
 
-    def write_keymap(self, profile: int, keymap: list[int]) -> None:
-        self._write(P.write_keymap(profile, keymap), 200)
+    def read_keymap(self, profile: int) -> list[int]:
+        return kc.matrix_to_ui_keymap(self.read_matrix(profile))
+
+    def write_keymap(self, profile: int, keymap: list[int], base: bytes | None = None) -> None:
+        """Write the 104-key map. Matrix positions outside the UI keys are
+        taken from ``base`` or, if omitted, from the device (read-modify-write)."""
+        with self.transaction():
+            if base is None:
+                base = self.read_matrix(profile)
+            self._write(P.write_keymap(profile, keymap, base), 200)
 
     def read_lock(self, profile: int) -> int:
         return P.parse_lock(self._select_get(profile, P.SEL_LOCK, P.R_LOCK))
@@ -203,7 +212,8 @@ class Keyboard:
         with self.transaction():
             p = Profile()
             p.polling_hz = self.read_polling(profile)
-            p.keymap = self.read_keymap(profile)
+            p.matrix = list(self.read_matrix(profile))
+            p.keymap = kc.matrix_to_ui_keymap(bytes(p.matrix))
             p.lock_flags = self.read_lock(profile)
             p.assignments = self.read_assignments(profile)
             if with_macros:
@@ -221,7 +231,7 @@ class Keyboard:
             if "polling" in s:
                 self.write_polling(profile, p.polling_hz)
             if "keymap" in s:
-                self.write_keymap(profile, p.keymap)
+                self.write_keymap(profile, p.keymap, bytes(p.matrix) if p.matrix else None)
             if "lock" in s:
                 self.write_lock(profile, p.lock_flags)
             if "assign" in s:

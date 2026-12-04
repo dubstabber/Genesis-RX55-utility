@@ -139,6 +139,9 @@ class Profile:
     # --- stored on the keyboard -------------------------------------------
     polling_hz: int = 1000
     keymap: list[int] = field(default_factory=lambda: list(kc.DEFAULT_KEYMAP))
+    #: raw 144-byte matrix as read from the device (None = unknown); used as
+    #: the base for positions outside the 104 UI keys when writing
+    matrix: list[int] | None = None
     lock_flags: int = 0x3F
     assignments: list[KeyAssignment] = field(
         default_factory=lambda: [default_assignment(i) for i in range(kc.NUM_SLOTS)])
@@ -163,6 +166,10 @@ class Profile:
         p.keymap = [int(x) for x in d.get("keymap", p.keymap)]
         if len(p.keymap) != 104:
             raise ValueError("keymap must have 104 entries")
+        if d.get("matrix") is not None:
+            p.matrix = [int(x) for x in d["matrix"]]
+            if len(p.matrix) != 144:
+                raise ValueError("matrix must have 144 entries")
         p.lock_flags = int(d.get("lock_flags", p.lock_flags))
         if "assignments" in d:
             p.assignments = [KeyAssignment(**a) for a in d["assignments"]]

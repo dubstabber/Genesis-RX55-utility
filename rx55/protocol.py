@@ -125,13 +125,18 @@ def parse_polling(resp: bytes) -> int:
 # key matrix (report 6)
 # --------------------------------------------------------------------------
 
-def write_keymap(profile: int, keymap: list[int]) -> bytes:
-    body = bytes((0x98, _check_profile(profile), 0, 0, 0, 0, 0)) + kc.ui_keymap_to_matrix(keymap)
+def write_keymap(profile: int, keymap: list[int], base: bytes | None = None) -> bytes:
+    body = (bytes((0x98, _check_profile(profile), 0, 0, 0, 0, 0))
+            + kc.ui_keymap_to_matrix(keymap, base))
     return _report(R_KEYMAP, body)
 
 
+def parse_matrix(resp: bytes) -> bytes:
+    return bytes(resp[8:152])
+
+
 def parse_keymap(resp: bytes) -> list[int]:
-    return kc.matrix_to_ui_keymap(resp[8:152])
+    return kc.matrix_to_ui_keymap(parse_matrix(resp))
 
 
 # --------------------------------------------------------------------------
