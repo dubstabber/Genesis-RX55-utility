@@ -363,6 +363,8 @@ class MainWindow(QMainWindow):
         self._reload_editor()
 
     def _edited(self):
+        # host-side settings (launch commands) are not part of the device diff
+        self.host.save()
         self._refresh()
 
     def _name_changed(self):
