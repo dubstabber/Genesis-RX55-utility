@@ -9,6 +9,11 @@ Status: every configuration block has been verified on a real RX55
 (firmware 101) by write/read-back tests and functional key tests; see
 `docs/re-notes.md` for the verification log and the few open questions.
 
+## Screenshot
+
+<!-- TODO: add a screenshot of the GUI as docs/images/rx55-gui.png -->
+![rx55-gui main window](docs/images/rx55-gui.png)
+
 ## Features
 
 * GUI (`rx55-gui`): clickable RX55 layout, per-key editors, macro recorder
