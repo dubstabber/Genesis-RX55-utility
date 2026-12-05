@@ -85,4 +85,5 @@ rx55 daemon                              # host-side features (autostart it)
 * `tests/` — `python3 -m pytest`
 * `re/` — vendor binaries and IDA databases (not committed)
 
-Not affiliated with Natec/Genesis. Licensed GPL-3.0-or-later.
+Not affiliated with Natec/Genesis. Licensed under the GNU General Public License
+v3.0 or (at your option) any later version — see [LICENSE](LICENSE).
