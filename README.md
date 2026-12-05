@@ -4,15 +4,11 @@ A Linux replacement for the vendor's Windows "Gaming Keyboard" software
 (V1.13) for the **Natec Genesis RX55** (USB `1ea7:2001`, "WFDZ Gaming
 Keyboard"). The protocol was reverse engineered from the vendor binaries;
 see [`docs/`](docs/).
+![rx55-gui main window](docs/images/rx55-gui.png)
 
 Status: every configuration block has been verified on a real RX55
 (firmware 101) by write/read-back tests and functional key tests; see
 `docs/re-notes.md` for the verification log and the few open questions.
-
-## Screenshot
-
-<!-- TODO: add a screenshot of the GUI as docs/images/rx55-gui.png -->
-![rx55-gui main window](docs/images/rx55-gui.png)
 
 ## Features
 
