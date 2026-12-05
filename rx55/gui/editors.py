@@ -319,9 +319,13 @@ class SlotEditor(QWidget):
         row = QHBoxLayout()
         row.addWidget(self.l_cmd)
         row.addWidget(browse)
+        self.l_status = QLabel()
+        self.l_status.setWordWrap(True)
+        self.l_service = QPushButton("Run launch keys in the background (start at login)")
         f = QFormLayout(lc)
         f.addRow("Command", row)
-        f.addRow("", QLabel("Executed by 'rx55 daemon' when the key is pressed."))
+        f.addRow("", self.l_status)
+        f.addRow("", self.l_service)
         self.stack.addWidget(lc)
 
         lay = QVBoxLayout(self)
@@ -341,12 +345,15 @@ class SlotEditor(QWidget):
             c.currentIndexChanged.connect(self._commit)
         self.sc_cap.captured.connect(self._sc_captured)
         self.sk_cap.captured.connect(lambda _m, code: _select_data(self.sk_key, code))
-        self.m_name.editingFinished.connect(self._commit)
+        # textEdited, not editingFinished: clicking Apply or a key on the drawn
+        # keyboard does not move focus, so editingFinished would never fire
+        self.m_name.textEdited.connect(self._commit)
         self.m_repeat.valueChanged.connect(self._commit)
         self.m_text.textChanged.connect(self._commit)
         self.m_rec.recorded.connect(lambda evs: self.m_text.setPlainText(macrotext.format(evs)))
-        self.l_cmd.editingFinished.connect(self._commit)
+        self.l_cmd.textEdited.connect(self._commit)
         browse.clicked.connect(self._browse)
+        self.l_service.clicked.connect(self._enable_service)
 
     @staticmethod
     def _wrap(label: str, w: QWidget) -> QWidget:
@@ -397,9 +404,13 @@ class SlotEditor(QWidget):
         self.stack.setCurrentIndex(kind)
         self._loading = False
         self._update_macro_status()
+        if kind == 9:
+            self._update_launch_status(recheck=True)
 
     def _kind_changed(self, i: int) -> None:
         self.stack.setCurrentIndex(i)
+        if i == 9 and not self._loading:
+            self._update_launch_status(recheck=True)
         self._commit()
 
     def _sc_captured(self, mods: int, code: int) -> None:
@@ -409,6 +420,42 @@ class SlotEditor(QWidget):
         _select_data(self.sc_key, code)
         self._loading = False
         self._commit()
+
+    def _update_launch_status(self, recheck: bool = False) -> None:
+        from .. import service
+        from ..daemon import daemon_running
+        if recheck or not hasattr(self, "_background"):
+            self._background = daemon_running() or service.is_active()   # spawns systemctl
+        cmd = self.l_cmd.text().strip()
+        background = self._background
+        self.l_service.setVisible(bool(cmd) and not background)
+        if not cmd:
+            self.l_status.setText("Enter the command to run when this key is pressed, "
+                                  "then press Apply.")
+            self.l_status.setStyleSheet("color:#d08000")
+        elif background:
+            self.l_status.setText("The rx55 background service runs this command whenever "
+                                  "the key is pressed.")
+            self.l_status.setStyleSheet("")
+        else:
+            self.l_status.setText("The command runs while this window is open. Enable the "
+                                  "background service to use the key at any time.")
+            self.l_status.setStyleSheet("")
+
+    def _enable_service(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        from .. import service
+        try:
+            service.install_and_enable()
+        except RuntimeError as e:
+            QMessageBox.warning(self, "Background service", str(e))
+        else:
+            QMessageBox.information(self, "Background service",
+                                    f"Installed and started {service.UNIT} (systemd user "
+                                    f"service).\nIt starts automatically at login.\n\n"
+                                    f"Unit file: {service.unit_path()}")
+        self._update_launch_status(recheck=True)
 
     def _browse(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Program to launch")
@@ -465,6 +512,7 @@ class SlotEditor(QWidget):
                 self.launch[str(slot)] = cmd
             else:
                 self.launch.pop(str(slot), None)
+            self._update_launch_status()
         if a is not None:
             p.assignments[slot] = a
         self.changed.emit()

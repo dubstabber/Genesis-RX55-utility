@@ -8,9 +8,11 @@ After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=%h/.local/bin/rx55 daemon
+ExecStart=%h/.local/bin/rx55 -v daemon
 Restart=on-failure
 RestartSec=5
+# programs started by launch keys must survive a restart of the daemon
+KillMode=process
 
 [Install]
 WantedBy=graphical-session.target

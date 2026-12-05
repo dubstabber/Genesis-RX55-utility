@@ -39,8 +39,16 @@ cp packaging/rx55.desktop ~/.local/share/applications/
 ## Usage
 
 `rx55-gui` opens the editor: pick a profile tab, click a key, change it,
-then **Apply** (only changed sections are written). The same is available
-from the command line:
+then **Apply** (only changed sections are written). Use `-v` (or `-vv` for
+raw HID traffic) to log what it does.
+
+**Launch-program keys** only tell the computer "key pressed"; the command
+itself runs on the PC (as with the vendor's Monitor.exe). While the GUI is
+open it runs them itself; to have them work at any time, click *Run launch
+keys in the background* on the key's page, which installs and starts the
+`rx55-daemon` systemd user service (or run `rx55 daemon` yourself).
+
+The same is available from the command line:
 
 ```sh
 rx55 info                                # firmware version, active profile

@@ -19,6 +19,7 @@ from .. import gkp
 from .. import keycodes as kc
 from .. import protocol as P
 from ..config import HostConfig
+from ..daemon import EventHandler, daemon_running
 from ..device import Keyboard
 from ..model import NUM_PROFILES, AssignType, LockBit, Profile
 from .editors import FirmwareKeyInfo, SlotEditor, StdKeyEditor
@@ -70,7 +71,8 @@ class DeviceWorker(QObject):
         try:
             fn(*args)
         except Exception as e:  # noqa: BLE001 - report everything to the UI
-            log.debug("device error\n%s", traceback.format_exc())
+            log.error("device error: %s", e)
+            log.debug("%s", traceback.format_exc())
             if self.kb is not None:
                 self.kb.close()
                 self.kb = None
@@ -99,6 +101,8 @@ class DeviceWorker(QObject):
                 return
             self.progress.emit(f"reading profile {i + 1}/5 …")
             profiles.append(kb.read_profile(i))
+        log.info("read 5 profiles from %s (firmware %d, active profile %d)",
+                 kb.t.path, fw, active + 1)
         self.loaded.emit({"fw": fw, "active": active, "profiles": profiles, "path": kb.t.path})
 
     def _apply(self, jobs):
@@ -107,6 +111,8 @@ class DeviceWorker(QObject):
         with kb.transaction():
             for idx, dev, edit, sections, macro_slots in jobs:
                 self.progress.emit(f"writing profile {idx + 1} …")
+                log.info("writing profile %d: %s%s", idx + 1, ", ".join(sorted(sections)) or "-",
+                         f", macros {macro_slots}" if macro_slots else "")
                 if "polling" in sections:
                     kb.write_polling(idx, edit.polling_hz)
                 if "keymap" in sections:
@@ -196,6 +202,9 @@ class MainWindow(QMainWindow):
         self.events.device_event.connect(self._on_event, q)
         self.events.start()
 
+        # acts as the daemon (launch / player keys) while no rx55 daemon runs
+        self.handler = EventHandler(None, self.host, notify=False)
+        self._shut_down = False
         self._build_ui()
         self.reload()
 
@@ -246,7 +255,7 @@ class MainWindow(QMainWindow):
         prof_box = QGroupBox("Profile settings")
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText("profile name (stored on this computer)")
-        self.name_edit.editingFinished.connect(self._name_changed)
+        self.name_edit.textEdited.connect(self._name_changed)
         self.poll_group = QButtonGroup(self)
         poll_row = QHBoxLayout()
         for hz in (125, 500, 1000):
@@ -315,7 +324,7 @@ class MainWindow(QMainWindow):
         hp = self.host.profiles[self.cur]
         dirty = {j[0] for j in self.dirty_jobs()}
         for i in range(NUM_PROFILES):
-            name = self.host.profiles[i].name or f"Profile {i + 1}"
+            name = self.host.profiles[i].name.strip() or f"Profile {i + 1}"
             mark = ("● " if i == self.active and self.device is not None else "") + name
             self.tabs.setTabText(i, mark + (" *" if i in dirty else ""))
         slot_text = {}
@@ -334,7 +343,8 @@ class MainWindow(QMainWindow):
         widgets = (self.name_edit, self.light_on, self.brightness, self.win_lock)
         for w in widgets:
             w.blockSignals(True)
-        self.name_edit.setText(hp.name)
+        if self.name_edit.text() != hp.name:      # don't disturb typing
+            self.name_edit.setText(hp.name)
         btn = self.poll_group.button(p.polling_hz)
         if btn:
             btn.setChecked(True)
@@ -381,7 +391,7 @@ class MainWindow(QMainWindow):
         self._refresh()
 
     def _name_changed(self):
-        self.host.profiles[self.cur].name = self.name_edit.text().strip()
+        self.host.profiles[self.cur].name = self.name_edit.text()
         self.host.save()
         self._refresh()
 
@@ -460,6 +470,16 @@ class MainWindow(QMainWindow):
         self._refresh()
 
     def _on_event(self, ev: P.Event):
+        log.info("keyboard event: %s", ev.describe())
+        if ev.code == P.EV_LAUNCH and ev.param == 0:
+            self.raise_()
+            self.activateWindow()
+        elif ev.code in (P.EV_LAUNCH, P.EV_MEDIA):
+            if daemon_running():
+                log.info("handled by the rx55 daemon")
+            else:
+                self.handler.cfg, self.handler.active = self.host, self.active
+                self.handler.handle(ev)
         if ev.code == P.EV_PROFILE and 1 <= ev.param <= 5:
             self.active = ev.param - 1
         elif self.device is not None and ev.code in (P.EV_LIGHT_LEVEL, P.EV_WINLOCK):
@@ -531,19 +551,39 @@ class MainWindow(QMainWindow):
                 != QMessageBox.Yes:
             ev.ignore()
             return
+        self.shutdown()
+        ev.accept()
+
+    def shutdown(self):
+        """Stop the background threads (idempotent; also run on aboutToQuit)."""
+        if self._shut_down:
+            return
+        self._shut_down = True
         self.worker.cancel = True  # a running read stops after the current profile
         self.events.requestInterruption()
         self.events.wait()        # returns within ~0.5 s (read timeout / retry step)
         self.thread_.quit()
         self.thread_.wait()       # let a running read/write finish (never abort mid-write)
-        ev.accept()
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO if "-v" in sys.argv else logging.WARNING)
+    import signal
+
+    from PySide6.QtCore import QTimer
+    level = logging.DEBUG if "-vv" in sys.argv else logging.INFO if "-v" in sys.argv \
+        else logging.WARNING
+    logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        datefmt="%H:%M:%S")
     app = QApplication(sys.argv)
     app.setApplicationName("rx55")
     w = MainWindow()
+    app.aboutToQuit.connect(w.shutdown)
+    # Ctrl+C in the terminal: close the window normally (Qt would otherwise
+    # ignore the signal until the next Python callback)
+    signal.signal(signal.SIGINT, lambda *_: w.close())
+    tick = QTimer()
+    tick.timeout.connect(lambda: None)
+    tick.start(250)
     w.show()
     sys.exit(app.exec())
 

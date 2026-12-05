@@ -7,11 +7,15 @@
 
 from __future__ import annotations
 
+import fcntl
 import logging
+import os
 import shutil
 import subprocess
+import sys
 import time
 
+from . import keycodes as kc
 from . import protocol as P
 from .config import HostConfig
 from .device import Keyboard
@@ -20,6 +24,25 @@ from .hidraw import DeviceNotFound
 log = logging.getLogger(__name__)
 
 _PLAYERCTL = {0x21: "next", 0x22: "previous", 0x23: "play-pause", 0x24: "stop"}
+
+
+def _lock_path() -> str:
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "rx55-daemon.lock")
+
+
+def daemon_running() -> bool:
+    """True if an ``rx55 daemon`` process holds the daemon lock."""
+    try:
+        fd = os.open(_lock_path(), os.O_RDONLY | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)        # also releases our probe lock
+    return False
 
 
 def _spawn(cmd: str | list[str]) -> None:
@@ -32,14 +55,15 @@ def _spawn(cmd: str | list[str]) -> None:
 
 
 class EventHandler:
-    def __init__(self, kb: Keyboard, cfg: HostConfig):
+    def __init__(self, kb: Keyboard | None, cfg: HostConfig, notify: bool = True):
         self.kb = kb
         self.cfg = cfg
         self.active = 0
+        self.desktop_notify = notify
 
     def notify(self, text: str) -> None:
         log.info("%s", text)
-        if self.cfg.notify and shutil.which("notify-send"):
+        if self.desktop_notify and self.cfg.notify and shutil.which("notify-send"):
             _spawn(["notify-send", "-a", "Genesis RX55", "-t", "1500", "Genesis RX55", text])
 
     def handle(self, ev: P.Event) -> None:
@@ -56,18 +80,23 @@ class EventHandler:
                 if shutil.which("rx55-gui"):
                     _spawn(["rx55-gui"])
                 return
-            cmd = self.cfg.profiles[self.active].launch.get(str(p - 1))
+            slot = (p & 0xFF) - 1
+            cmd = self.cfg.profiles[self.active].launch.get(str(slot))
             if cmd:
+                log.info("launch key %s (profile %d): running %r",
+                         kc.SLOT_NAMES[slot] if 0 <= slot < kc.NUM_SLOTS else slot,
+                         self.active + 1, cmd)
                 _spawn(cmd)
             else:
-                log.info("no launch command configured for profile %d slot %d",
-                         self.active + 1, p - 1)
+                log.warning("launch key slot %d pressed but profile %d has no command for it",
+                            slot, self.active + 1)
         elif c == P.EV_MEDIA and not ev.released:
             action = p & 0xFF
             if action == 0x20:
                 if self.cfg.media_player_command:
                     _spawn(self.cfg.media_player_command)
             elif action in _PLAYERCTL and shutil.which("playerctl"):
+                log.info("player key: playerctl %s", _PLAYERCTL[action])
                 _spawn(["playerctl", _PLAYERCTL[action]])
         elif c == P.EV_MACRO_RECORDED:
             self.notify(f"Macro recorded on slot {p - 1}")
@@ -77,6 +106,16 @@ class EventHandler:
 
 def run(path: str | None = None) -> None:
     """Run forever, reconnecting when the keyboard is unplugged."""
+    lock_fd = os.open(_lock_path(), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    for _ in range(20):    # a GUI probing daemon_running() holds the lock for microseconds
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            time.sleep(0.05)
+    else:
+        sys.exit("rx55 daemon is already running")
+    log.info("rx55 daemon started")
     while True:
         try:
             kb = Keyboard.open(path)
