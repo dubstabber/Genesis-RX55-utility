@@ -131,10 +131,10 @@ FIRMWARE_FUNCTIONS = {1: "profile cycle", 7: "backlight brightness", 8: "Windows
 @dataclass
 class Lighting:
     switch: int = 1        # LtSwitch: 1 on, 0 off
-    effect: int = 0        # LtEffectType; firmware-derived (1 iff control == 8), writes ignored
+    effect: int = 0        # LtEffectType; firmware-derived (1 = blinking, i.e. control == 8), writes ignored
     color: int = 4         # LtColor; sent as color+1 when color_flag (no effect on RX55: red LEDs)
     color_flag: int = 0    # LtFlag: send color
-    control: int = 4       # LtControl: brightness 1 off, 2 dim, 4 bright, 8 bright
+    control: int = 4       # LtControl: 1 off, 2 dim, 4 bright, 8 blinking (bright <-> off)
     timeout: int = 15      # LtTimeout
 
 

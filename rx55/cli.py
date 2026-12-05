@@ -381,7 +381,7 @@ def main(argv: list[str] | None = None) -> None:
     p = add("light", cmd_light, "show/set lighting parameters")
     p.add_argument("--switch", type=int, choices=(0, 1))
     p.add_argument("--control", "--brightness", dest="control", type=int, choices=(1, 2, 4, 8),
-                   help="1 = off, 2 = dim, 4 = bright, 8 = bright")
+                   help="1 = off, 2 = dim, 4 = bright, 8 = blinking")
     p.add_argument("--effect", type=int, help="ignored by the RX55 firmware (derived from "
                    "brightness)")
     p.add_argument("--timeout", type=int)

@@ -258,10 +258,10 @@ measured at 51 ms / 506 ms).
 | Byte | Profile field | Notes |
 |---|---|---|
 | 4 | `LtSwitch` | backlight on (1) / off (0) — verified |
-| 5 | `LtEffectType` | **read-only**: the firmware reports 1 when byte 8 = 8, else 0; written values are ignored (verified) |
+| 5 | `LtEffectType` | **read-only**: the firmware reports 1 (animated) when byte 8 = 8, else 0; written values are ignored (verified) |
 | 6 | `LtColor`+1 | colour code 1–7, used only when byte 7 = 1. The firmware stores it, but the RX55's LEDs are **red only** – no visible change for any code (verified) |
 | 7 | `LtFlag` | 1 = byte 6 valid; vendor software always sends 0 |
-| 8 | `LtControl` | **brightness**: 1 = LEDs off, 2 = dim, 4 = bright, 8 = looks identical to 4; stepped by the brightness key (event `0x3000`); default 4 (verified) |
+| 8 | `LtControl` | **backlight mode**: 1 = LEDs off, 2 = dim, 4 = bright, 8 = blinking (fades/switches between fully bright and fully off); stepped by the brightness key (event `0x3000`); default 4 (verified) |
 | 9 | `LtTimeout` | default 15 **(unverified meaning)** |
 
 Why colour never changed with the vendor software: the backlight dialog in
