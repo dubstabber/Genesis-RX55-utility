@@ -32,3 +32,42 @@ def test_keyboard_view_layout_covers_all_keys():
     std = sorted(k.index for k in LAYOUT if k.kind == "std")
     assert std == list(range(len(kc.UI_KEYS)))
     assert sorted(k.index for k in LAYOUT if k.kind == "slot") == list(range(10))
+
+
+def test_widgets_stay_in_gui_thread(monkeypatch, tmp_path):
+    """Regression: a lambda connected to the worker's progress signal ran in
+    the worker thread and created the QStatusBar there (segfault on KDE)."""
+    import time
+
+    from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+
+    import rx55.gui.app as appmod
+    import rx55.hidraw
+    from rx55.device import FakeTransport, Keyboard
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setattr(appmod.Keyboard, "open", classmethod(
+        lambda cls, path=None: Keyboard(FakeTransport(), sleep=lambda s: None)))
+
+    def no_device(*a, **k):
+        raise rx55.hidraw.DeviceNotFound("test")
+    monkeypatch.setattr(rx55.hidraw, "HidrawTransport", no_device)
+    errors = []
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a: errors.append(a)))
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a: errors.append(a)))
+
+    app = QApplication.instance() or QApplication([])
+    w = appmod.MainWindow()
+    try:
+        t0 = time.time()
+        while w.device is None and time.time() - t0 < 10:
+            app.processEvents()
+            time.sleep(0.01)
+        assert not errors and w.device is not None
+        main = app.thread()
+        assert w.statusBar().thread() is main
+        assert all(c.thread() is main for c in w.findChildren(QWidget))
+    finally:
+        w.dirty_jobs = lambda: []
+        w.close()

@@ -8,12 +8,12 @@ import logging
 import sys
 import traceback
 
-from PySide6.QtCore import QObject, QThread, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog,
                                QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
                                QMainWindow, QMessageBox, QPushButton, QRadioButton,
-                               QStackedWidget, QTabBar, QToolBar, QVBoxLayout, QWidget)
+                               QStackedWidget, QStatusBar, QTabBar, QToolBar, QVBoxLayout, QWidget)
 
 from .. import gkp
 from .. import keycodes as kc
@@ -59,6 +59,7 @@ class DeviceWorker(QObject):
     def __init__(self):
         super().__init__()
         self.kb: Keyboard | None = None
+        self.cancel = False    # set from the GUI thread on exit; reads stop early
 
     def _kb(self) -> Keyboard:
         if self.kb is None:
@@ -94,6 +95,8 @@ class DeviceWorker(QObject):
         active = kb.get_active_profile()
         profiles = []
         for i in range(NUM_PROFILES):
+            if self.cancel:
+                return
             self.progress.emit(f"reading profile {i + 1}/5 …")
             profiles.append(kb.read_profile(i))
         self.loaded.emit({"fw": fw, "active": active, "profiles": profiles, "path": kb.t.path})
@@ -129,7 +132,8 @@ class DeviceWorker(QObject):
 class EventThread(QThread):
     """Forwards keyboard events (profile switch, brightness, Win lock)."""
 
-    event = Signal(object)
+    # NB: must not be called "event" - that would shadow QObject.event()
+    device_event = Signal(object)
 
     def run(self):
         from ..hidraw import HidrawTransport
@@ -137,14 +141,17 @@ class EventThread(QThread):
             try:
                 t = HidrawTransport()
             except Exception:  # noqa: BLE001 - retry until the keyboard appears
-                self.msleep(2000)
+                for _ in range(20):          # 2 s, but stay responsive to shutdown
+                    if self.isInterruptionRequested():
+                        return
+                    self.msleep(100)
                 continue
             try:
                 while not self.isInterruptionRequested():
                     data = t.read_input(0.5)
                     ev = P.parse_event(data) if data else None
                     if ev:
-                        self.event.emit(ev)
+                        self.device_event.emit(ev)
             except OSError:
                 pass
             finally:
@@ -166,21 +173,27 @@ class MainWindow(QMainWindow):
         self.cur = 0
         self.busy = False
 
+        # Widgets must only ever be created/touched in the GUI thread: create the
+        # status bar now (statusBar() creates it lazily) and route every
+        # cross-thread signal through a queued connection to a bound method.
+        self.setStatusBar(QStatusBar(self))
+        q = Qt.ConnectionType.QueuedConnection
+
         # worker thread
         self.thread_ = QThread(self)
         self.worker = DeviceWorker()
         self.worker.moveToThread(self.thread_)
-        self.req_load.connect(self.worker.load)
-        self.req_apply.connect(self.worker.apply)
-        self.req_active.connect(self.worker.set_active)
-        self.worker.loaded.connect(self._on_loaded)
-        self.worker.applied.connect(self._on_applied)
-        self.worker.active_changed.connect(self._on_active_changed)
-        self.worker.failed.connect(self._on_failed)
-        self.worker.progress.connect(lambda m: self.statusBar().showMessage(m))
+        self.req_load.connect(self.worker.load, q)
+        self.req_apply.connect(self.worker.apply, q)
+        self.req_active.connect(self.worker.set_active, q)
+        self.worker.loaded.connect(self._on_loaded, q)
+        self.worker.applied.connect(self._on_applied, q)
+        self.worker.active_changed.connect(self._on_active_changed, q)
+        self.worker.failed.connect(self._on_failed, q)
+        self.worker.progress.connect(self._on_progress, q)
         self.thread_.start()
         self.events = EventThread(self)
-        self.events.event.connect(self._on_event)
+        self.events.device_event.connect(self._on_event, q)
         self.events.start()
 
         self._build_ui()
@@ -408,6 +421,9 @@ class MainWindow(QMainWindow):
             self._request(self.req_apply.emit, jobs)
         self.host.save()
 
+    def _on_progress(self, msg: str):
+        self.statusBar().showMessage(msg)
+
     def _on_loaded(self, data):
         self.busy = False
         self.device = data["profiles"]
@@ -515,10 +531,11 @@ class MainWindow(QMainWindow):
                 != QMessageBox.Yes:
             ev.ignore()
             return
+        self.worker.cancel = True  # a running read stops after the current profile
         self.events.requestInterruption()
-        self.events.wait(1500)
+        self.events.wait()        # returns within ~0.5 s (read timeout / retry step)
         self.thread_.quit()
-        self.thread_.wait(3000)
+        self.thread_.wait()       # let a running read/write finish (never abort mid-write)
         ev.accept()
 
 

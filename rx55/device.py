@@ -271,6 +271,8 @@ class FakeTransport:
     docs/protocol.md; it is *not* a source of truth about the real device.
     """
 
+    path = "emulator"
+
     def __init__(self):
         from . import keycodes as kc
         self.active = 0
