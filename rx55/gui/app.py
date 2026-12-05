@@ -266,8 +266,11 @@ class MainWindow(QMainWindow):
         self.light_on = QCheckBox("on")
         self.light_on.toggled.connect(self._light_changed)
         self.brightness = QComboBox()
-        for lvl, v in enumerate((1, 2, 4, 8), 1):
-            self.brightness.addItem(f"level {lvl}", v)
+        # observed on the RX55: 1 = LEDs off, 2 = dim, 4 = bright, 8 = same as 4
+        for label, v in (("1 – off", 1), ("2 – dim", 2), ("3 – bright", 4), ("4 – bright", 8)):
+            self.brightness.addItem(label, v)
+        self.brightness.setToolTip("Same levels as the brightness key below P.\n"
+                                   "The RX55 backlight is red only; colour cannot be changed.")
         self.brightness.activated.connect(self._light_changed)
         self.win_lock = QCheckBox("disable both Windows keys")
         self.win_lock.toggled.connect(self._win_changed)

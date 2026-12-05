@@ -271,7 +271,9 @@ def cmd_light(args) -> None:
                 setattr(lt, name, v)
                 changed = True
         if args.color is not None:
-            lt.color, lt.color_flag, changed = args.color, 1, True
+            if not 1 <= args.color <= 7:
+                raise SystemExit("colour code must be 1-7")
+            lt.color, lt.color_flag, changed = args.color - 1, 1, True
         if not changed:
             print(lt)
             return
@@ -378,10 +380,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--flags", type=lambda s: int(s, 0), help="raw 6-bit value (1 = enabled)")
     p = add("light", cmd_light, "show/set lighting parameters")
     p.add_argument("--switch", type=int, choices=(0, 1))
-    p.add_argument("--control", "--brightness", dest="control", type=int, choices=(1, 2, 4, 8))
-    p.add_argument("--effect", type=int)
+    p.add_argument("--control", "--brightness", dest="control", type=int, choices=(1, 2, 4, 8),
+                   help="1 = off, 2 = dim, 4 = bright, 8 = bright")
+    p.add_argument("--effect", type=int, help="ignored by the RX55 firmware (derived from "
+                   "brightness)")
     p.add_argument("--timeout", type=int)
-    p.add_argument("--color", type=int, help="colour index (experimental)")
+    p.add_argument("--color", type=int, help="colour code 1-7 (stored, but the RX55's LEDs "
+                   "are red only; for other models)")
     p = add("import", cmd_import, "write a vendor .gkp profile to the keyboard")
     p.add_argument("file")
     p = add("export", cmd_export, "save a profile as vendor .gkp")

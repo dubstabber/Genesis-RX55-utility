@@ -76,11 +76,15 @@ Shared profile array: `0x46A230` = active profile, profiles from
   lock bits (Tab=0, CapsLock=1, LWin=2, RWin=3, Menu=4), type-4 functions
   (P = profile cycle, brightness, Win lock).
 * All five profiles restored byte-for-byte from the initial backup.
+* 2026-12-05 `tools/lighttest.py` (profile 5 active, user watching): colour
+  codes 1–7 with flag=1 are stored but the LEDs stay red; on/off works;
+  brightness 1 = off, 2 = dim, 4 = bright, 8 = same as 4; effect byte is
+  derived from brightness and not writable.
 
 ## Open questions
 
-* Meaning of `LtEffectType` and `LtTimeout`; whether writing a colour with
-  `LtFlag=1` does anything on the RX55.
+* Meaning of `LtTimeout`; whether brightness 8 differs from 4 in some way
+  (e.g. a slow breathing effect) — the firmware flags it with effect=1.
 * Lock bit 5.
 * Which physical key sits at matrix position 12 (device: `B1`, vendor
   table: `B0`), and the Fn-layer codes `A0`–`A9`, `CA`–`CE`, `D0`–`DD`.
